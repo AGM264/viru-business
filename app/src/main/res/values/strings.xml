@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">Virú Business</string>
+    <string name="tab_explore">Explorar</string>
+    <string name="tab_coupons">Mis Cupones</string>
+    <string name="tab_merchant">Modo Comercio</string>
+    <string name="search_placeholder">Buscar comercios, ofertas o zonas de Virú…</string>
+    <string name="filter_open_now">Abierto ahora</string>
+    <string name="action_get_coupon">Obtener Cupón</string>
+    <string name="action_view_coupon">Ver mi Cupón</string>
+    <string name="action_whatsapp">WhatsApp</string>
+    <string name="action_directions">Cómo llegar</string>
+    <string name="empty_coupons_title">Aún no tienes cupones guardados</string>
+    <string name="empty_coupons_subtitle">Explora las ofertas de Virú y toca Obtener Cupón para generar tu código QR.</string>
+    <string name="empty_explore_title">No encontramos ofertas con ese filtro</string>
+    <string name="empty_explore_subtitle">Prueba otra categoría o desactiva el filtro de Abierto ahora.</string>
+</resources>

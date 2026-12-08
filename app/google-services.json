@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "944126254899",
+    "project_id": "viru-business",
+    "storage_bucket": "viru-business.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:944126254899:android:43d9518a19c3755d70a846",
+        "android_client_info": {
+          "package_name": "com.aistudio.barriopromo.kxmpzq"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "944126254899-hupsi8hu839bbmu6of3j14olih2hahmd.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.barriopromo.kxmpzq",
+            "certificate_hash": "aaa5bc63651bc36b2431d1e6dc88fae20386a239"
+          }
+        },
+        {
+          "client_id": "944126254899-shbsaunafhesloa85i6j55fq20u8korh.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBYiZGiB4mYlCJUEL3JQ4w6eJlzuef7Y9U"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "944126254899-shbsaunafhesloa85i6j55fq20u8korh.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
