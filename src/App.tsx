@@ -42,6 +42,7 @@ import {
   isMerchantEntitledNow,
   isPromoOwnedBy,
   isSuperAdminEmail,
+  isValidCoordinatePair,
   type AppTab,
   type AuthorizedMerchant,
   type BusinessPromo,
@@ -104,25 +105,48 @@ export function App() {
       return;
     }
 
+    const applyPosition = (position: GeolocationPosition) => {
+      const { latitude, longitude } = position.coords;
+      if (isValidCoordinatePair(latitude, longitude)) {
+        setUserLocation({ lat: latitude, lng: longitude });
+        setLocationStatus("granted");
+      } else {
+        setUserLocation(null);
+        setLocationStatus("unavailable");
+      }
+    };
+
     setLocationStatus("requesting");
     navigator.geolocation.getCurrentPosition(
-      (position) => {
-        setUserLocation({
-          lat: position.coords.latitude,
-          lng: position.coords.longitude,
-        });
-        setLocationStatus("granted");
-      },
+      applyPosition,
       (error) => {
-        setUserLocation(null);
-        setLocationStatus(
-          error.code === error.PERMISSION_DENIED ? "denied" : "unavailable"
+        if (error.code === error.PERMISSION_DENIED) {
+          setUserLocation(null);
+          setLocationStatus("denied");
+          return;
+        }
+        // Fallback to network/Wi-Fi accuracy if high-accuracy GPS times out or is unavailable
+        navigator.geolocation.getCurrentPosition(
+          applyPosition,
+          (fallbackError) => {
+            setUserLocation(null);
+            setLocationStatus(
+              fallbackError.code === fallbackError.PERMISSION_DENIED
+                ? "denied"
+                : "unavailable"
+            );
+          },
+          {
+            enableHighAccuracy: false,
+            timeout: 10_000,
+            maximumAge: 120_000,
+          }
         );
       },
       {
         enableHighAccuracy: true,
-        timeout: 10_000,
-        maximumAge: 60_000,
+        timeout: 8_000,
+        maximumAge: 30_000,
       }
     );
   }, []);
@@ -132,6 +156,36 @@ export function App() {
       requestExploreLocation();
     }
   }, [selectedTab, locationStatus, requestExploreLocation]);
+
+  useEffect(() => {
+    if (
+      selectedTab !== "explore" ||
+      locationStatus !== "granted" ||
+      typeof navigator === "undefined" ||
+      !("geolocation" in navigator)
+    ) {
+      return;
+    }
+
+    const watchId = navigator.geolocation.watchPosition(
+      (position) => {
+        const { latitude, longitude } = position.coords;
+        if (isValidCoordinatePair(latitude, longitude)) {
+          setUserLocation({ lat: latitude, lng: longitude });
+        }
+      },
+      () => undefined,
+      {
+        enableHighAccuracy: false,
+        timeout: 15_000,
+        maximumAge: 30_000,
+      }
+    );
+
+    return () => {
+      navigator.geolocation.clearWatch(watchId);
+    };
+  }, [selectedTab, locationStatus]);
 
   // Coupon wallet state & modals
   const [couponFilter, setCouponFilter] = useState<CouponFilterTab>("active");

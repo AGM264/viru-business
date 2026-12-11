@@ -335,6 +335,7 @@ export function ExploreView({
               promo={promo}
               currentMinutesOfDay={currentMinutesOfDay}
               userLocation={userLocation}
+              locationStatus={locationStatus}
               isAlreadyClaimed={claimedPromoIds.has(promo.id)}
               onVisible={onPromoVisible}
               onClaimCoupon={onClaimCoupon}

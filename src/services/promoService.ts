@@ -22,7 +22,6 @@ import { VIRU_CENTER_COORDS, VIRU_SAMPLE_PROMOS } from "../data/seedData";
 import {
   CATEGORY_META,
   DEFAULT_ADMIN_WHATSAPP,
-  calculateHaversineMeters,
   evaluateBusinessSchedule,
   isSuperAdminEmail,
   isValidCoordinatePair,
@@ -30,6 +29,7 @@ import {
   normalizeEmail,
   parseManualOpenStatus,
   parsePromoCategory,
+  resolveValidCoordinatePair,
   sanitizeTimeHHmm,
   type AuthorizedMerchant,
   type BusinessPromo,
@@ -63,32 +63,6 @@ function clampInt(value: unknown, min: number, max: number, fallback: number): n
   return Math.min(max, Math.max(min, n));
 }
 
-function parseCoordinate(
-  primary: unknown,
-  secondary: unknown,
-  min: number,
-  max: number,
-  fallback: number
-): number {
-  if (
-    typeof primary === "number" &&
-    Number.isFinite(primary) &&
-    primary >= min &&
-    primary <= max
-  ) {
-    return primary;
-  }
-  if (
-    typeof secondary === "number" &&
-    Number.isFinite(secondary) &&
-    secondary >= min &&
-    secondary <= max
-  ) {
-    return secondary;
-  }
-  return fallback;
-}
-
 function mapDocToPromo(
   id: string,
   data: Record<string, unknown>,
@@ -117,6 +91,12 @@ function mapDocToPromo(
     is24Hours,
     manualStatus
   );
+  const resolvedCoords = resolveValidCoordinatePair(
+    data.lat,
+    data.lng,
+    data.latitud,
+    data.longitud
+  );
 
   return {
     id,
@@ -133,30 +113,14 @@ function mapDocToPromo(
     validHours,
     createdAtMillis,
     expiresAtMillis: createdAtMillis + validHours * 3_600_000,
-    distanceMeters:
-      typeof data.distanciaMetros === "number"
-        ? Math.max(50, Math.round(data.distanciaMetros))
-        : 250,
     isOpenNow: schedule.isOpen,
     openTime,
     closeTime,
     is24Hours,
     manualStatus,
     address: typeof data.direccion === "string" ? data.direccion : "Av. Virú, 320",
-    latitude: parseCoordinate(
-      data.lat,
-      data.latitud,
-      -90,
-      90,
-      VIRU_CENTER_COORDS.lat
-    ),
-    longitude: parseCoordinate(
-      data.lng,
-      data.longitud,
-      -180,
-      180,
-      VIRU_CENTER_COORDS.lng
-    ),
+    latitude: resolvedCoords.lat,
+    longitude: resolvedCoords.lng,
     whatsappPhone:
       typeof data.whatsapp === "string" ? data.whatsapp : "+51949101999",
     imageKey:
@@ -614,15 +578,6 @@ export async function publishPromo(
     isValidCoordinatePair(input.latitude, input.longitude);
   const safeLat = hasInputCoords ? input.latitude! : VIRU_CENTER_COORDS.lat;
   const safeLng = hasInputCoords ? input.longitude! : VIRU_CENTER_COORDS.lng;
-  const distanceMeters = Math.min(
-    50_000,
-    calculateHaversineMeters(
-      VIRU_CENTER_COORDS.lat,
-      VIRU_CENTER_COORDS.lng,
-      safeLat,
-      safeLng
-    )
-  );
   const discountPercent = clampInt(input.discountPercent, 0, 90, 0);
   const validHours = clampInt(input.validHours, 1, 168, 12);
   const safeOpen = input.is24Hours
@@ -658,7 +613,7 @@ export async function publishPromo(
     lng: safeLng,
     latitud: safeLat,
     longitud: safeLng,
-    distanciaMetros: distanceMeters,
+    distanciaMetros: 0,
     vigenciaHoras: validHours,
     vistas: 0,
     clicsWhatsapp: 0,
@@ -693,7 +648,6 @@ export async function publishPromo(
     validHours,
     createdAtMillis: now,
     expiresAtMillis: now + validHours * 3_600_000,
-    distanceMeters,
     isOpenNow: schedule.isOpen,
     openTime: safeOpen,
     closeTime: safeClose,
@@ -780,15 +734,6 @@ export async function updatePromo(
     updatePayload.lng = input.longitude;
     updatePayload.latitud = input.latitude;
     updatePayload.longitud = input.longitude;
-    updatePayload.distanciaMetros = Math.min(
-      50_000,
-      calculateHaversineMeters(
-        VIRU_CENTER_COORDS.lat,
-        VIRU_CENTER_COORDS.lng,
-        input.latitude,
-        input.longitude
-      )
-    );
   }
 
   await updateDoc(doc(db, COLLECTION_PROMOCIONES, promoId), updatePayload);
@@ -949,7 +894,7 @@ export async function loadSampleViruPromos(
       lng: sample.longitude,
       latitud: sample.latitude,
       longitud: sample.longitude,
-      distanciaMetros: sample.distanceMeters,
+      distanciaMetros: 0,
       vigenciaHoras: sample.validHours,
       vistas: sample.viewsCount,
       clicsWhatsapp: sample.whatsappClicks,

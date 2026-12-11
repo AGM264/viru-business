@@ -13,7 +13,9 @@ import {
   formatDistance,
   formatRemainingHours,
   resolvePromoImageSrc,
+  resolveValidCoordinatePair,
   type BusinessPromo,
+  type LocationPermissionStatus,
   type UserGeoLocation,
 } from "../types/promo";
 import { CategoryBadge } from "./CategoryBadge";
@@ -22,6 +24,7 @@ interface PromoCardProps {
   promo: BusinessPromo;
   currentMinutesOfDay: number;
   userLocation: UserGeoLocation | null;
+  locationStatus?: LocationPermissionStatus;
   isAlreadyClaimed: boolean;
   onVisible: (promoId: string) => void;
   onClaimCoupon: (promoId: string) => void;
@@ -33,6 +36,7 @@ export function PromoCard({
   promo,
   currentMinutesOfDay,
   userLocation,
+  locationStatus = "prompt",
   isAlreadyClaimed,
   onVisible,
   onClaimCoupon,
@@ -68,16 +72,19 @@ export function PromoCard({
     promo.manualStatus,
     currentMinutesOfDay
   );
+  const targetCoords = resolveValidCoordinatePair(promo.latitude, promo.longitude);
   const locationPillText = userLocation
     ? formatDistance(
         calculateHaversineMeters(
           userLocation.lat,
           userLocation.lng,
-          promo.latitude,
-          promo.longitude
+          targetCoords.lat,
+          targetCoords.lng
         )
       )
-    : promo.address.trim() || promo.neighborhood.trim() || "Centro de Virú";
+    : locationStatus === "requesting"
+      ? "Ubicando GPS..."
+      : promo.address.trim() || promo.neighborhood.trim() || "Centro de Virú";
 
   return (
     <article

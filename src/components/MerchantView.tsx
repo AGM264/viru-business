@@ -51,9 +51,11 @@ import {
   formatExpiryDateShort,
   isMerchantExpired,
   isPromoOwnedBy,
+  isValidCoordinatePair,
   parseGoogleMapsCoordinates,
   parseIsoDateToEndOfDayMillis,
   resolvePromoImageSrc,
+  resolveValidCoordinatePair,
   type AuthorizedMerchant,
   type BusinessPromo,
   type Coupon,
@@ -312,6 +314,7 @@ export function MerchantView({
   }
 
   function startEditingPromo(promo: BusinessPromo) {
+    const safeCoords = resolveValidCoordinatePair(promo.latitude, promo.longitude);
     setEditingPromoId(promo.id);
     setBusinessName(promo.businessName);
     setCategory(promo.category);
@@ -320,12 +323,12 @@ export function MerchantView({
     setImageUrl(promo.imageKey);
     setWhatsappPhone(promo.whatsappPhone);
     setAddress(promo.address);
-    setLatitude(promo.latitude);
-    setLongitude(promo.longitude);
+    setLatitude(safeCoords.lat);
+    setLongitude(safeCoords.lng);
     setHasCustomCoords(true);
     setMapsLinkInput("");
     setGpsStatusText(
-      `Ubicación guardada: ${promo.latitude.toFixed(5)}, ${promo.longitude.toFixed(5)}`
+      `Ubicación guardada: ${safeCoords.lat.toFixed(5)}, ${safeCoords.lng.toFixed(5)}`
     );
     setDiscountInput(promo.discountPercent > 0 ? String(promo.discountPercent) : "");
     setValidHours(promo.validHours);
@@ -342,34 +345,59 @@ export function MerchantView({
       setGpsStatusText("Tu navegador no admite GPS. Pega un enlace de Google Maps.");
       return;
     }
+
+    const onSuccess = (position: GeolocationPosition) => {
+      const lat = Number(position.coords.latitude.toFixed(6));
+      const lng = Number(position.coords.longitude.toFixed(6));
+      setIsLocatingGps(false);
+      if (!isValidCoordinatePair(lat, lng)) {
+        setGpsStatusText(
+          "No pudimos validar las coordenadas GPS. Pega un enlace de Google Maps."
+        );
+        return;
+      }
+      setLatitude(lat);
+      setLongitude(lng);
+      setHasCustomCoords(true);
+      setGpsStatusText(`GPS capturado: ${lat.toFixed(5)}, ${lng.toFixed(5)}`);
+      onNotify("Ubicación GPS exacta del local capturada.");
+    };
+
+    const onFinalError = (error: GeolocationPositionError) => {
+      setIsLocatingGps(false);
+      if (error.code === error.PERMISSION_DENIED) {
+        setGpsStatusText(
+          "Permiso de ubicación denegado. Actívalo o pega un enlace de Google Maps."
+        );
+      } else {
+        setGpsStatusText(
+          "No pudimos obtener el GPS ahora. Intenta de nuevo o pega un enlace de Google Maps."
+        );
+      }
+    };
+
     setIsLocatingGps(true);
     setGpsStatusText(null);
     navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const lat = Number(position.coords.latitude.toFixed(6));
-        const lng = Number(position.coords.longitude.toFixed(6));
-        setLatitude(lat);
-        setLongitude(lng);
-        setHasCustomCoords(true);
-        setIsLocatingGps(false);
-        setGpsStatusText(`GPS capturado: ${lat.toFixed(5)}, ${lng.toFixed(5)}`);
-        onNotify("Ubicación GPS exacta del local capturada.");
-      },
+      onSuccess,
       (error) => {
-        setIsLocatingGps(false);
         if (error.code === error.PERMISSION_DENIED) {
-          setGpsStatusText(
-            "Permiso de ubicación denegado. Actívalo o pega un enlace de Google Maps."
-          );
-        } else {
-          setGpsStatusText(
-            "No pudimos obtener el GPS ahora. Intenta de nuevo o pega un enlace de Google Maps."
-          );
+          onFinalError(error);
+          return;
         }
+        navigator.geolocation.getCurrentPosition(
+          onSuccess,
+          onFinalError,
+          {
+            enableHighAccuracy: false,
+            timeout: 10_000,
+            maximumAge: 60_000,
+          }
+        );
       },
       {
         enableHighAccuracy: true,
-        timeout: 12_000,
+        timeout: 10_000,
         maximumAge: 0,
       }
     );

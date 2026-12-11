@@ -211,7 +211,6 @@ export interface BusinessPromo {
   validHours: number;
   createdAtMillis: number;
   expiresAtMillis: number;
-  distanceMeters: number;
   isOpenNow: boolean;
   openTime: string;
   closeTime: string;
@@ -516,6 +515,48 @@ export function isValidCoordinatePair(lat: number, lng: number): boolean {
   );
 }
 
+export function toFiniteCoordinate(raw: unknown): number | null {
+  if (typeof raw === "number") {
+    return Number.isFinite(raw) ? raw : null;
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim().replace(",", ".");
+    if (!trimmed) return null;
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+export function resolveValidCoordinatePair(
+  lat: unknown,
+  lng: unknown,
+  fallbackLat: unknown = null,
+  fallbackLng: unknown = null
+): UserGeoLocation {
+  const primaryLat = toFiniteCoordinate(lat);
+  const primaryLng = toFiniteCoordinate(lng);
+  if (
+    primaryLat !== null &&
+    primaryLng !== null &&
+    isValidCoordinatePair(primaryLat, primaryLng)
+  ) {
+    return { lat: primaryLat, lng: primaryLng };
+  }
+
+  const secondaryLat = toFiniteCoordinate(fallbackLat);
+  const secondaryLng = toFiniteCoordinate(fallbackLng);
+  if (
+    secondaryLat !== null &&
+    secondaryLng !== null &&
+    isValidCoordinatePair(secondaryLat, secondaryLng)
+  ) {
+    return { lat: secondaryLat, lng: secondaryLng };
+  }
+
+  return { ...DEFAULT_VIRU_CENTER };
+}
+
 export function parseGoogleMapsCoordinates(raw: string): UserGeoLocation | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
@@ -552,7 +593,10 @@ export function buildGoogleMapsDirectionsUrl(lat: number, lng: number): string {
 }
 
 export function formatDistance(meters: number): string {
-  return meters < 1000 ? `${Math.round(meters)} m` : `${(meters / 1000).toFixed(1)} km`;
+  const roundedMeters = Math.max(0, Math.round(meters));
+  return roundedMeters < 1000
+    ? `${roundedMeters} m`
+    : `${(roundedMeters / 1000).toFixed(1)} km`;
 }
 
 export function formatRemainingHours(expiresAtMillis: number): string {
