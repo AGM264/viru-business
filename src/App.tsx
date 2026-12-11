@@ -294,9 +294,25 @@ export function App() {
 
   const isolatedManageablePromos = useMemo(() => {
     if (!user) return [];
-    const base = userIsAdmin
-      ? manageablePromos
-      : manageablePromos.filter((p) => isPromoOwnedBy(p, user.uid, user.email));
+    let base: BusinessPromo[];
+    if (userIsAdmin) {
+      base = manageablePromos;
+    } else {
+      const seenIds = new Set<string>();
+      base = [];
+      for (const p of [...manageablePromos, ...livePromos]) {
+        if (seenIds.has(p.id)) continue;
+        if (isPromoOwnedBy(p, user.uid, user.email)) {
+          seenIds.add(p.id);
+          base.push(p);
+        }
+      }
+      base.sort(
+        (a, b) =>
+          Number(b.isFeatured) - Number(a.isFeatured) ||
+          b.createdAtMillis - a.createdAtMillis
+      );
+    }
     return base.map((p) => {
       const liveOpen = evaluateBusinessSchedule(
         p.openTime,
@@ -307,7 +323,7 @@ export function App() {
       ).isOpen;
       return p.isOpenNow === liveOpen ? p : { ...p, isOpenNow: liveOpen };
     });
-  }, [manageablePromos, user, userIsAdmin, peruMinutes]);
+  }, [manageablePromos, livePromos, user, userIsAdmin, peruMinutes]);
 
   const merchantMetrics: MerchantMetrics = useMemo(() => {
     return {
@@ -368,6 +384,16 @@ export function App() {
 
   async function handlePublishPromo(input: PublishPromoInput): Promise<boolean> {
     if (!user) throw new Error("Inicia sesión con Google para publicar.");
+    if (!userIsAdmin) {
+      if (merchantAuthLoading) {
+        showToast("Verificando tu plan comercial, intenta en un segundo.");
+        return false;
+      }
+      if (!isMerchantEntitledNow(merchantAuthRecord) && merchantMetrics.totalPromosCount >= 1) {
+        setUpgradeModalOpen(true);
+        return false;
+      }
+    }
     try {
       const created = await publishPromo(user.uid, user.email ?? "", input);
       setSelectedCategory(null);

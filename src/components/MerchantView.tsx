@@ -40,6 +40,7 @@ import {
   formatConversionRate,
   formatExpiryDateShort,
   isMerchantExpired,
+  isPromoOwnedBy,
   parseIsoDateToEndOfDayMillis,
   resolvePromoImageSrc,
   type AuthorizedMerchant,
@@ -250,6 +251,20 @@ export function MerchantView({
   const isFreemium = accessRole === "freemium";
   const canUseDashboard = accessRole !== "loading";
 
+  const ownedPromoIds = new Set<string>();
+  for (const p of [...manageablePromos, ...promos]) {
+    if (isPromoOwnedBy(p, user.uid, user.email)) {
+      ownedPromoIds.add(p.id);
+    }
+  }
+  const ownedPromosCount = Math.max(metrics.totalPromosCount, ownedPromoIds.size);
+  const isPublishBlockedByFreemiumLimit =
+    !editingPromoId &&
+    !isSuperAdmin &&
+    !isVip &&
+    canUseDashboard &&
+    ownedPromosCount >= 1;
+
   function resetForm() {
     setEditingPromoId(null);
     setBusinessName("");
@@ -310,15 +325,16 @@ export function MerchantView({
 
   async function handlePublishSubmit(e: FormEvent) {
     e.preventDefault();
-    if (
-      !editingPromoId &&
-      !isSuperAdmin &&
-      isFreemium &&
-      manageablePromos.length >= 1
-    ) {
-      setFormError(null);
-      onOpenUpgradeModal();
-      return;
+    if (!editingPromoId && !isSuperAdmin) {
+      if (!canUseDashboard) {
+        setFormError("Verificando tu plan comercial en Firestore. Intenta nuevamente en un momento.");
+        return;
+      }
+      if (!isVip && ownedPromosCount >= 1) {
+        setFormError(null);
+        onOpenUpgradeModal();
+        return;
+      }
     }
     if (!businessName.trim()) {
       setFormError("Ingresa el nombre de tu negocio.");
@@ -906,7 +922,29 @@ export function MerchantView({
             </div>
           </div>
 
-      {/* Publish / Edit Form */}
+      {/* Publish / Edit Form OR Freemium 1-Promo Limit Warning Card */}
+      {isPublishBlockedByFreemiumLimit ? (
+        <section className="rounded-[22px] bg-gradient-to-br from-[#FF5A36]/15 via-[#1E293B] to-[#0F172A] border border-[#FF5A36]/60 p-6 text-center space-y-4 shadow-lg">
+          <div className="w-12 h-12 rounded-2xl bg-[#4C190D] text-[#FF5A36] flex items-center justify-center mx-auto">
+            <AlertCircle className="w-6 h-6" />
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="text-base font-extrabold text-[#F8FAFC]">
+              Límite del Plan Gratuito alcanzado
+            </h2>
+            <p className="text-sm text-[#CBD5E1] leading-relaxed">
+              Has alcanzado el límite de 1 anuncio gratuito. Activa el Plan Comercio VIP para publicar ofertas ilimitadas
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenUpgradeModal}
+            className="w-full h-12 rounded-[14px] bg-[#FF5A36] hover:bg-[#EA580C] text-white font-extrabold text-sm inline-flex items-center justify-center gap-2 shadow-lg transition"
+          >
+            <span>Ver Planes VIP</span>
+          </button>
+        </section>
+      ) : (
       <form
         ref={formContainerRef}
         onSubmit={handlePublishSubmit}
@@ -1278,6 +1316,7 @@ export function MerchantView({
           </button>
         </div>
       </form>
+      )}
 
       {/* Published Ads Management List (Admin sees all; Merchant sees own only) */}
       {manageablePromos.length > 0 && (

@@ -186,6 +186,7 @@ export function isValidEmailFormat(raw: string): boolean {
 export interface BusinessPromo {
   id: string;
   ownerId: string;
+  userId: string;
   ownerEmail: string;
   businessName: string;
   subcategory: string;
@@ -225,10 +226,13 @@ export function isPromoOwnedBy(
 ): boolean {
   const normUserEmail = normalizeEmail(email);
   const normPromoEmail = normalizeEmail(promo.ownerEmail);
-  if (normPromoEmail && normUserEmail) {
-    return normPromoEmail === normUserEmail;
-  }
-  return Boolean(uid) && promo.ownerId === uid;
+  const matchesEmail = Boolean(
+    normPromoEmail && normUserEmail && normPromoEmail === normUserEmail
+  );
+  const matchesUid = Boolean(
+    uid && (promo.userId === uid || promo.ownerId === uid)
+  );
+  return matchesEmail || matchesUid;
 }
 
 export interface Coupon {

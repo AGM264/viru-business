@@ -71,12 +71,14 @@ function mapDocToPromo(
   const validHours = clampInt(data.vigenciaHoras, 1, 168, 12);
   const createdAtMillis = toMillis(data.fechaCreacion, Date.now());
   const ownerId = typeof data.ownerId === "string" ? data.ownerId : "";
+  const userId =
+    typeof data.userId === "string" && data.userId ? data.userId : ownerId;
   const ownerEmail =
     typeof data.ownerEmail === "string" ? normalizeEmail(data.ownerEmail) : "";
   const normUserEmail = normalizeEmail(currentEmail);
   const isOwner =
     (ownerEmail && normUserEmail && ownerEmail === normUserEmail) ||
-    (Boolean(currentUid) && ownerId === currentUid);
+    (Boolean(currentUid) && (userId === currentUid || ownerId === currentUid));
   const openTime = sanitizeTimeHHmm(data.horaApertura, "08:00");
   const closeTime = sanitizeTimeHHmm(data.horaCierre, "22:00");
   const is24Hours = data.es24Horas === true;
@@ -91,6 +93,7 @@ function mapDocToPromo(
   return {
     id,
     ownerId,
+    userId,
     ownerEmail,
     businessName: typeof data.negocio === "string" ? data.negocio : "Comercio Virú",
     subcategory: typeof data.subcategoria === "string" ? data.subcategoria : "",
@@ -256,9 +259,19 @@ export function subscribeManageablePromos(
     : normEmail
       ? query(
           promosRef,
-          or(where("ownerEmail", "==", normEmail), where("ownerId", "==", currentUid))
+          or(
+            where("ownerEmail", "==", normEmail),
+            where("userId", "==", currentUid),
+            where("ownerId", "==", currentUid)
+          )
         )
-      : query(promosRef, where("ownerId", "==", currentUid));
+      : query(
+          promosRef,
+          or(
+            where("userId", "==", currentUid),
+            where("ownerId", "==", currentUid)
+          )
+        );
 
   return onSnapshot(
     q,
@@ -443,10 +456,18 @@ async function ensureCanPublishNewPromo(
   const q = normEmail
     ? query(
         promosRef,
-        or(where("ownerEmail", "==", normEmail), where("ownerId", "==", uid)),
+        or(
+          where("ownerEmail", "==", normEmail),
+          where("userId", "==", uid),
+          where("ownerId", "==", uid)
+        ),
         limit(1)
       )
-    : query(promosRef, where("ownerId", "==", uid), limit(1));
+    : query(
+        promosRef,
+        or(where("userId", "==", uid), where("ownerId", "==", uid)),
+        limit(1)
+      );
   const snap = await getDocs(q);
   if (!snap.empty) {
     throw new FreemiumLimitError();
@@ -463,9 +484,16 @@ async function ensureCanActivateAnotherPromo(
   const q = normEmail
     ? query(
         promosRef,
-        or(where("ownerEmail", "==", normEmail), where("ownerId", "==", uid))
+        or(
+          where("ownerEmail", "==", normEmail),
+          where("userId", "==", uid),
+          where("ownerId", "==", uid)
+        )
       )
-    : query(promosRef, where("ownerId", "==", uid));
+    : query(
+        promosRef,
+        or(where("userId", "==", uid), where("ownerId", "==", uid))
+      );
   const snap = await getDocs(q);
   const activeCount = snap.docs.filter(
     (d) => d.data().activo !== false
@@ -523,6 +551,7 @@ export async function publishPromo(
   const docRef = doc(collection(db, COLLECTION_PROMOCIONES));
   const payload = {
     ownerId: uid,
+    userId: uid,
     ownerEmail: normEmail,
     negocio: cleanName,
     subcategoria: `${CATEGORY_META[input.category].shortBadge} · Comercio de Virú`,
@@ -559,6 +588,7 @@ export async function publishPromo(
   return {
     id: docRef.id,
     ownerId: uid,
+    userId: uid,
     ownerEmail: normEmail,
     businessName: cleanName,
     subcategory: payload.subcategoria,
@@ -788,6 +818,7 @@ export async function loadSampleViruPromos(
     );
     batch.set(docRef, {
       ownerId: uid,
+      userId: uid,
       ownerEmail: normEmail,
       negocio: sample.businessName,
       subcategoria: sample.subcategory,
