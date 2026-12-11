@@ -161,25 +161,20 @@ export class FreemiumLimitError extends Error {
 
 export function isPermissionDeniedError(err: unknown): boolean {
   if (err instanceof FreemiumLimitError) return true;
+  if (typeof err === "string") {
+    return err.toLowerCase().includes("permission");
+  }
   if (typeof err === "object" && err !== null) {
     const code = (err as { code?: unknown }).code;
-    if (typeof code === "string" && code.toLowerCase().includes("permission-denied")) {
+    if (typeof code === "string" && code.toLowerCase().includes("permission")) {
       return true;
     }
     const msg = (err as { message?: unknown }).message;
-    if (typeof msg === "string") {
-      const lower = msg.toLowerCase();
-      if (
-        lower.includes("missing or insufficient permissions") ||
-        lower.includes("permission-denied") ||
-        lower.includes("permission_denied") ||
-        lower.includes("insufficient permissions")
-      ) {
-        return true;
-      }
+    if (typeof msg === "string" && msg.toLowerCase().includes("permission")) {
+      return true;
     }
   }
-  return false;
+  return String(err ?? "").toLowerCase().includes("permission");
 }
 
 export function formatFirestorePublishError(
@@ -272,7 +267,11 @@ export function subscribePromos(
       onData(items);
     },
     (error) => {
-      onError(error.message || "No se pudieron sincronizar las promociones.");
+      onError(
+        isPermissionDeniedError(error)
+          ? FREEMIUM_LIMIT_FRIENDLY_MESSAGE
+          : "No se pudieron sincronizar las promociones."
+      );
     }
   );
 }
@@ -331,7 +330,11 @@ export function subscribeManageablePromos(
       onData(items);
     },
     (error) => {
-      onError(error.message || "No se pudieron cargar los anuncios del comercio.");
+      onError(
+        isPermissionDeniedError(error)
+          ? FREEMIUM_LIMIT_FRIENDLY_MESSAGE
+          : "No se pudieron cargar los anuncios del comercio."
+      );
     }
   );
 }
@@ -403,7 +406,11 @@ export function subscribeAuthorizedMerchants(
       onData(items);
     },
     (error) => {
-      onError(error.message || "No se pudieron cargar los comercios autorizados.");
+      onError(
+        isPermissionDeniedError(error)
+          ? FREEMIUM_LIMIT_FRIENDLY_MESSAGE
+          : "No se pudieron cargar los comercios autorizados."
+      );
     }
   );
 }
@@ -457,7 +464,11 @@ export function subscribeUserCoupons(
       onData(items);
     },
     (error) => {
-      onError(error.message || "No se pudieron sincronizar tus cupones.");
+      onError(
+        isPermissionDeniedError(error)
+          ? FREEMIUM_LIMIT_FRIENDLY_MESSAGE
+          : "No se pudieron sincronizar tus cupones."
+      );
     }
   );
 }

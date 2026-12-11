@@ -399,9 +399,33 @@ export function MerchantView({
         }
       }
     } catch (err) {
-      setFormError(formatFirestorePublishError(err));
-      if (isPermissionDeniedError(err)) {
+      const errMessage = (
+        err instanceof Error ? err.message : String(err ?? "")
+      ).toLowerCase();
+      const errCode =
+        typeof err === "object" && err !== null && "code" in err
+          ? String((err as { code?: unknown }).code ?? "").toLowerCase()
+          : "";
+      const isStrictSuperAdmin =
+        (user?.email?.trim().toLowerCase() ?? "") === "tvacila@gmail.com";
+      const isNonAdminAtLimit = !isStrictSuperAdmin && ownedPromosCount >= 1;
+
+      if (
+        isPermissionDeniedError(err) ||
+        errMessage.includes("permission") ||
+        errMessage.includes("permissions") ||
+        errCode.includes("permission") ||
+        isNonAdminAtLimit
+      ) {
+        setFormError(FREEMIUM_LIMIT_FRIENDLY_MESSAGE);
         scrollToPricingSection();
+      } else {
+        setFormError(
+          formatFirestorePublishError(
+            err,
+            "No se pudo guardar en Firestore. Intenta nuevamente."
+          )
+        );
       }
     } finally {
       setIsPublishing(false);
@@ -1505,7 +1529,7 @@ export function MerchantView({
                       <span>Ver Reporte</span>
                     </button>
 
-                    {isSuperAdmin && (
+                    {user?.email?.trim().toLowerCase() === "tvacila@gmail.com" && (
                       <button
                         type="button"
                         disabled={isUpdatingThis}
