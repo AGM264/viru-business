@@ -22,8 +22,10 @@ import { VIRU_CENTER_COORDS, VIRU_SAMPLE_PROMOS } from "../data/seedData";
 import {
   CATEGORY_META,
   DEFAULT_ADMIN_WHATSAPP,
+  calculateHaversineMeters,
   evaluateBusinessSchedule,
   isSuperAdminEmail,
+  isValidCoordinatePair,
   isValidEmailFormat,
   normalizeEmail,
   parseManualOpenStatus,
@@ -59,6 +61,32 @@ function clampInt(value: unknown, min: number, max: number, fallback: number): n
         : Number.NaN;
   const n = Number.isFinite(raw) ? Math.round(raw) : fallback;
   return Math.min(max, Math.max(min, n));
+}
+
+function parseCoordinate(
+  primary: unknown,
+  secondary: unknown,
+  min: number,
+  max: number,
+  fallback: number
+): number {
+  if (
+    typeof primary === "number" &&
+    Number.isFinite(primary) &&
+    primary >= min &&
+    primary <= max
+  ) {
+    return primary;
+  }
+  if (
+    typeof secondary === "number" &&
+    Number.isFinite(secondary) &&
+    secondary >= min &&
+    secondary <= max
+  ) {
+    return secondary;
+  }
+  return fallback;
 }
 
 function mapDocToPromo(
@@ -115,10 +143,20 @@ function mapDocToPromo(
     is24Hours,
     manualStatus,
     address: typeof data.direccion === "string" ? data.direccion : "Av. Virú, 320",
-    latitude:
-      typeof data.latitud === "number" ? data.latitud : VIRU_CENTER_COORDS.lat,
-    longitude:
-      typeof data.longitud === "number" ? data.longitud : VIRU_CENTER_COORDS.lng,
+    latitude: parseCoordinate(
+      data.lat,
+      data.latitud,
+      -90,
+      90,
+      VIRU_CENTER_COORDS.lat
+    ),
+    longitude: parseCoordinate(
+      data.lng,
+      data.longitud,
+      -180,
+      180,
+      VIRU_CENTER_COORDS.lng
+    ),
     whatsappPhone:
       typeof data.whatsapp === "string" ? data.whatsapp : "+51949101999",
     imageKey:
@@ -213,13 +251,6 @@ function mapDocToCoupon(id: string, data: Record<string, unknown>): Coupon {
     isRedeemed,
     redeemedAtMillis: data.fechaCanje ? toMillis(data.fechaCanje) : null,
   };
-}
-
-function estimateDistanceMeters(lat: number, lng: number): number {
-  const dLat = (lat - VIRU_CENTER_COORDS.lat) * 111_000;
-  const dLng = (lng - VIRU_CENTER_COORDS.lng) * 109_500;
-  const meters = Math.round(Math.hypot(dLat, dLng));
-  return Math.min(50_000, Math.max(85, meters));
 }
 
 function generateUniqueCode(): string {
@@ -577,9 +608,21 @@ export async function publishPromo(
 
   await ensureCanPublishNewPromo(uid, normEmail);
 
-  const jitterLat = VIRU_CENTER_COORDS.lat + (Math.random() * 0.006 - 0.003);
-  const jitterLng = VIRU_CENTER_COORDS.lng + (Math.random() * 0.006 - 0.003);
-  const distanceMeters = estimateDistanceMeters(jitterLat, jitterLng);
+  const hasInputCoords =
+    typeof input.latitude === "number" &&
+    typeof input.longitude === "number" &&
+    isValidCoordinatePair(input.latitude, input.longitude);
+  const safeLat = hasInputCoords ? input.latitude! : VIRU_CENTER_COORDS.lat;
+  const safeLng = hasInputCoords ? input.longitude! : VIRU_CENTER_COORDS.lng;
+  const distanceMeters = Math.min(
+    50_000,
+    calculateHaversineMeters(
+      VIRU_CENTER_COORDS.lat,
+      VIRU_CENTER_COORDS.lng,
+      safeLat,
+      safeLng
+    )
+  );
   const discountPercent = clampInt(input.discountPercent, 0, 90, 0);
   const validHours = clampInt(input.validHours, 1, 168, 12);
   const safeOpen = input.is24Hours
@@ -611,8 +654,10 @@ export async function publishPromo(
     imagenUrl: cleanImage,
     whatsapp: cleanWhatsapp,
     direccion: cleanAddress,
-    latitud: jitterLat,
-    longitud: jitterLng,
+    lat: safeLat,
+    lng: safeLng,
+    latitud: safeLat,
+    longitud: safeLng,
     distanciaMetros: distanceMeters,
     vigenciaHoras: validHours,
     vistas: 0,
@@ -655,8 +700,8 @@ export async function publishPromo(
     is24Hours: input.is24Hours,
     manualStatus,
     address: cleanAddress,
-    latitude: jitterLat,
-    longitude: jitterLng,
+    latitude: safeLat,
+    longitude: safeLng,
     whatsappPhone: cleanWhatsapp,
     imageKey: cleanImage,
     viewsCount: 0,
@@ -708,7 +753,7 @@ export async function updatePromo(
     manualStatus
   );
 
-  await updateDoc(doc(db, COLLECTION_PROMOCIONES, promoId), {
+  const updatePayload: Record<string, unknown> = {
     negocio: cleanName,
     subcategoria: `${CATEGORY_META[input.category].shortBadge} · Comercio de Virú`,
     categoria: input.category,
@@ -724,7 +769,29 @@ export async function updatePromo(
     horaCierre: safeClose,
     es24Horas: input.is24Hours,
     estadoManual: manualStatus,
-  });
+  };
+
+  if (
+    typeof input.latitude === "number" &&
+    typeof input.longitude === "number" &&
+    isValidCoordinatePair(input.latitude, input.longitude)
+  ) {
+    updatePayload.lat = input.latitude;
+    updatePayload.lng = input.longitude;
+    updatePayload.latitud = input.latitude;
+    updatePayload.longitud = input.longitude;
+    updatePayload.distanciaMetros = Math.min(
+      50_000,
+      calculateHaversineMeters(
+        VIRU_CENTER_COORDS.lat,
+        VIRU_CENTER_COORDS.lng,
+        input.latitude,
+        input.longitude
+      )
+    );
+  }
+
+  await updateDoc(doc(db, COLLECTION_PROMOCIONES, promoId), updatePayload);
 }
 
 export async function updatePromoManualStatus(
@@ -878,6 +945,8 @@ export async function loadSampleViruPromos(
       imagenUrl: sample.imageKey,
       whatsapp: sample.whatsappPhone,
       direccion: sample.address,
+      lat: sample.latitude,
+      lng: sample.longitude,
       latitud: sample.latitude,
       longitud: sample.longitude,
       distanciaMetros: sample.distanceMeters,

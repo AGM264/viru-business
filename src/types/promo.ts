@@ -58,6 +58,19 @@ export interface ScheduleStatus {
 
 export const SUPER_ADMIN_EMAIL = "tvacila@gmail.com";
 export const DEFAULT_ADMIN_WHATSAPP = "+51907487029";
+export const DEFAULT_VIRU_CENTER = { lat: -8.4167, lng: -78.75 };
+
+export interface UserGeoLocation {
+  lat: number;
+  lng: number;
+}
+
+export type LocationPermissionStatus =
+  | "prompt"
+  | "requesting"
+  | "granted"
+  | "denied"
+  | "unavailable";
 
 export function buildActivationWhatsappUrl(
   phone: string = DEFAULT_ADMIN_WHATSAPP
@@ -312,6 +325,8 @@ export interface PublishPromoInput {
   imageUrl: string;
   whatsappPhone: string;
   address: string;
+  latitude?: number;
+  longitude?: number;
 }
 
 export type CouponRedeemResult =
@@ -469,8 +484,75 @@ export function resolvePromoImageSrc(
   }
 }
 
+export function calculateHaversineMeters(
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number
+): number {
+  const earthRadiusMeters = 6_371_000;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) *
+      Math.cos(toRad(lat2)) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.max(0, Math.round(earthRadiusMeters * c));
+}
+
+export function isValidCoordinatePair(lat: number, lng: number): boolean {
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lng >= -180 &&
+    lng <= 180 &&
+    !(lat === 0 && lng === 0)
+  );
+}
+
+export function parseGoogleMapsCoordinates(raw: string): UserGeoLocation | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  let decoded = trimmed;
+  try {
+    decoded = decodeURIComponent(trimmed);
+  } catch {
+    decoded = trimmed;
+  }
+
+  const patterns: RegExp[] = [
+    /@(-?\d{1,2}(?:\.\d+)?),\s*(-?\d{1,3}(?:\.\d+)?)/,
+    /[?&](?:q|query|destination|ll|center)=(-?\d{1,2}(?:\.\d+)?),\s*(-?\d{1,3}(?:\.\d+)?)/i,
+    /!3d(-?\d{1,2}(?:\.\d+)?)!4d(-?\d{1,3}(?:\.\d+)?)/,
+    /^\s*(-?\d{1,2}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*$/,
+  ];
+
+  for (const regex of patterns) {
+    const match = regex.exec(decoded);
+    if (match) {
+      const lat = Number.parseFloat(match[1]);
+      const lng = Number.parseFloat(match[2]);
+      if (isValidCoordinatePair(lat, lng)) {
+        return { lat, lng };
+      }
+    }
+  }
+  return null;
+}
+
+export function buildGoogleMapsDirectionsUrl(lat: number, lng: number): string {
+  return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
+}
+
 export function formatDistance(meters: number): string {
-  return meters < 1000 ? `${meters} m` : `${(meters / 1000).toFixed(1)} km`;
+  return meters < 1000 ? `${Math.round(meters)} m` : `${(meters / 1000).toFixed(1)} km`;
 }
 
 export function formatRemainingHours(expiresAtMillis: number): string {

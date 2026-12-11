@@ -17,6 +17,7 @@ import {
   Eye,
   ImagePlus,
   Loader2,
+  LocateFixed,
   LogOut,
   Mail,
   MapPin,
@@ -39,6 +40,7 @@ import {
 } from "lucide-react";
 import {
   CATEGORY_META,
+  DEFAULT_VIRU_CENTER,
   buildActivationWhatsappUrl,
   buildPlanWhatsappUrl,
   buildPromoReportWhatsappUrl,
@@ -49,6 +51,7 @@ import {
   formatExpiryDateShort,
   isMerchantExpired,
   isPromoOwnedBy,
+  parseGoogleMapsCoordinates,
   parseIsoDateToEndOfDayMillis,
   resolvePromoImageSrc,
   type AuthorizedMerchant,
@@ -185,6 +188,12 @@ export function MerchantView({
   const [imageUrl, setImageUrl] = useState("");
   const [whatsappPhone, setWhatsappPhone] = useState("+51949101999");
   const [address, setAddress] = useState("Av. Virú, 320");
+  const [latitude, setLatitude] = useState<number>(DEFAULT_VIRU_CENTER.lat);
+  const [longitude, setLongitude] = useState<number>(DEFAULT_VIRU_CENTER.lng);
+  const [hasCustomCoords, setHasCustomCoords] = useState(false);
+  const [mapsLinkInput, setMapsLinkInput] = useState("");
+  const [isLocatingGps, setIsLocatingGps] = useState(false);
+  const [gpsStatusText, setGpsStatusText] = useState<string | null>(null);
   const [discountInput, setDiscountInput] = useState("");
   const [validHours, setValidHours] = useState(12);
   const [openTime, setOpenTime] = useState("08:00");
@@ -288,6 +297,11 @@ export function MerchantView({
     setImageUrl("");
     setWhatsappPhone("+51949101999");
     setAddress("Av. Virú, 320");
+    setLatitude(DEFAULT_VIRU_CENTER.lat);
+    setLongitude(DEFAULT_VIRU_CENTER.lng);
+    setHasCustomCoords(false);
+    setMapsLinkInput("");
+    setGpsStatusText(null);
     setDiscountInput("");
     setValidHours(12);
     setOpenTime("08:00");
@@ -306,6 +320,13 @@ export function MerchantView({
     setImageUrl(promo.imageKey);
     setWhatsappPhone(promo.whatsappPhone);
     setAddress(promo.address);
+    setLatitude(promo.latitude);
+    setLongitude(promo.longitude);
+    setHasCustomCoords(true);
+    setMapsLinkInput("");
+    setGpsStatusText(
+      `Ubicación guardada: ${promo.latitude.toFixed(5)}, ${promo.longitude.toFixed(5)}`
+    );
     setDiscountInput(promo.discountPercent > 0 ? String(promo.discountPercent) : "");
     setValidHours(promo.validHours);
     setOpenTime(promo.openTime);
@@ -314,6 +335,59 @@ export function MerchantView({
     setManualStatus(promo.manualStatus);
     setFormError(null);
     formContainerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function handleUseCurrentGps() {
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+      setGpsStatusText("Tu navegador no admite GPS. Pega un enlace de Google Maps.");
+      return;
+    }
+    setIsLocatingGps(true);
+    setGpsStatusText(null);
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const lat = Number(position.coords.latitude.toFixed(6));
+        const lng = Number(position.coords.longitude.toFixed(6));
+        setLatitude(lat);
+        setLongitude(lng);
+        setHasCustomCoords(true);
+        setIsLocatingGps(false);
+        setGpsStatusText(`GPS capturado: ${lat.toFixed(5)}, ${lng.toFixed(5)}`);
+        onNotify("Ubicación GPS exacta del local capturada.");
+      },
+      (error) => {
+        setIsLocatingGps(false);
+        if (error.code === error.PERMISSION_DENIED) {
+          setGpsStatusText(
+            "Permiso de ubicación denegado. Actívalo o pega un enlace de Google Maps."
+          );
+        } else {
+          setGpsStatusText(
+            "No pudimos obtener el GPS ahora. Intenta de nuevo o pega un enlace de Google Maps."
+          );
+        }
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 12_000,
+        maximumAge: 0,
+      }
+    );
+  }
+
+  function handleMapsLinkChange(raw: string) {
+    setMapsLinkInput(raw);
+    const parsed = parseGoogleMapsCoordinates(raw);
+    if (parsed) {
+      setLatitude(parsed.lat);
+      setLongitude(parsed.lng);
+      setHasCustomCoords(true);
+      setGpsStatusText(
+        `Coordenadas detectadas: ${parsed.lat.toFixed(5)}, ${parsed.lng.toFixed(5)}`
+      );
+    } else if (!raw.trim() && !hasCustomCoords) {
+      setGpsStatusText(null);
+    }
   }
 
   async function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
@@ -381,6 +455,8 @@ export function MerchantView({
       imageUrl,
       whatsappPhone,
       address,
+      latitude,
+      longitude,
     };
 
     setFormError(null);
@@ -1197,15 +1273,81 @@ export function MerchantView({
           </div>
           <div>
             <label className="block text-xs font-bold text-[#CBD5E1] mb-1.5">
-              Dirección
+              Dirección escrita del local
             </label>
             <input
               type="text"
               value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              className="w-full h-11 px-3.5 rounded-[14px] bg-[#0F172A] border border-[#334155] text-sm text-[#F8FAFC] focus:outline-none focus:border-[#FF5A36]"
+              onChange={(e) => {
+                const val = e.target.value;
+                setAddress(val);
+                const detected = parseGoogleMapsCoordinates(val);
+                if (detected) {
+                  setLatitude(detected.lat);
+                  setLongitude(detected.lng);
+                  setHasCustomCoords(true);
+                  setGpsStatusText(
+                    `Coordenadas extraídas: ${detected.lat.toFixed(5)}, ${detected.lng.toFixed(5)}`
+                  );
+                }
+              }}
+              placeholder="Ej. Av. Virú 450, Virú"
+              className="w-full h-11 px-3.5 rounded-[14px] bg-[#0F172A] border border-[#334155] text-sm text-[#F8FAFC] placeholder:text-[#64748B] focus:outline-none focus:border-[#FF5A36]"
             />
           </div>
+        </div>
+
+        {/* GPS Location Capture + Optional Google Maps Link */}
+        <div className="rounded-[16px] bg-[#0F172A] border border-[#334155] p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-xs font-bold text-[#CBD5E1] inline-flex items-center gap-1.5">
+              <MapPin className="w-3.5 h-3.5 text-[#FF5A36]" />
+              <span>Ubicación exacta del comercio (GPS)</span>
+            </span>
+            <span className="text-[11px] font-semibold text-[#94A3B8]">
+              {hasCustomCoords
+                ? `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`
+                : `Centro de Virú (${DEFAULT_VIRU_CENTER.lat.toFixed(4)}, ${DEFAULT_VIRU_CENTER.lng.toFixed(4)})`}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            disabled={isLocatingGps || isPublishing}
+            onClick={handleUseCurrentGps}
+            className="w-full h-11 px-3.5 rounded-[12px] bg-[#1E293B] hover:bg-[#283548] border border-[#FF5A36]/60 text-xs font-bold text-[#F8FAFC] inline-flex items-center justify-center gap-2 transition disabled:opacity-60"
+          >
+            {isLocatingGps ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin text-[#FF5A36]" />
+                <span>Obteniendo ubicación GPS actual...</span>
+              </>
+            ) : (
+              <>
+                <LocateFixed className="w-4 h-4 text-[#FF5A36]" />
+                <span>📍 Usar mi ubicación GPS actual</span>
+              </>
+            )}
+          </button>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-[#94A3B8] mb-1">
+              O pega un enlace de Google Maps / coordenadas (opcional)
+            </label>
+            <input
+              type="text"
+              value={mapsLinkInput}
+              onChange={(e) => handleMapsLinkChange(e.target.value)}
+              placeholder="Ej. https://maps.google.com/?q=-8.4167,-78.7500"
+              className="w-full h-10 px-3 rounded-[12px] bg-[#1E293B] border border-[#334155] text-xs text-[#F8FAFC] placeholder:text-[#64748B] focus:outline-none focus:border-[#FF5A36]"
+            />
+          </div>
+
+          {gpsStatusText && (
+            <p className="text-[11px] font-semibold text-[#34D399]">
+              {gpsStatusText}
+            </p>
+          )}
         </div>
 
         {/* Exact Discount Input (allows empty or 0 for events without discount) */}

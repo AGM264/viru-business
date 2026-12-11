@@ -36,6 +36,7 @@ import {
 } from "./services/promoService";
 import {
   DEFAULT_ADMIN_WHATSAPP,
+  buildGoogleMapsDirectionsUrl,
   evaluateBusinessSchedule,
   getPeruMinutesOfDay,
   isMerchantEntitledNow,
@@ -46,11 +47,13 @@ import {
   type BusinessPromo,
   type Coupon,
   type CouponFilterTab,
+  type LocationPermissionStatus,
   type ManualOpenStatus,
   type MerchantAccessRole,
   type MerchantMetrics,
   type PromoCategory,
   type PublishPromoInput,
+  type UserGeoLocation,
 } from "./types/promo";
 
 export function App() {
@@ -78,11 +81,14 @@ export function App() {
     DEFAULT_ADMIN_WHATSAPP
   );
 
-  // Explore filters
+  // Explore filters & real user GPS location
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] =
     useState<PromoCategory | null>(null);
   const [onlyOpenNow, setOnlyOpenNow] = useState(false);
+  const [userLocation, setUserLocation] = useState<UserGeoLocation | null>(null);
+  const [locationStatus, setLocationStatus] =
+    useState<LocationPermissionStatus>("prompt");
 
   useEffect(() => {
     const intervalId = window.setInterval(() => {
@@ -90,6 +96,42 @@ export function App() {
     }, 30_000);
     return () => window.clearInterval(intervalId);
   }, []);
+
+  const requestExploreLocation = useCallback(() => {
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+      setUserLocation(null);
+      setLocationStatus("unavailable");
+      return;
+    }
+
+    setLocationStatus("requesting");
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setUserLocation({
+          lat: position.coords.latitude,
+          lng: position.coords.longitude,
+        });
+        setLocationStatus("granted");
+      },
+      (error) => {
+        setUserLocation(null);
+        setLocationStatus(
+          error.code === error.PERMISSION_DENIED ? "denied" : "unavailable"
+        );
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 10_000,
+        maximumAge: 60_000,
+      }
+    );
+  }, []);
+
+  useEffect(() => {
+    if (selectedTab === "explore" && locationStatus === "prompt") {
+      requestExploreLocation();
+    }
+  }, [selectedTab, locationStatus, requestExploreLocation]);
 
   // Coupon wallet state & modals
   const [couponFilter, setCouponFilter] = useState<CouponFilterTab>("active");
@@ -373,7 +415,7 @@ export function App() {
   function handleDirectionsClick(promo: BusinessPromo) {
     void trackDirectionsClick(user?.uid, promo.id);
     window.open(
-      `https://maps.google.com/?q=${promo.latitude},${promo.longitude}`,
+      buildGoogleMapsDirectionsUrl(promo.latitude, promo.longitude),
       "_blank",
       "noopener"
     );
@@ -599,12 +641,15 @@ export function App() {
               promos={livePromos}
               filteredPromos={filteredPromos}
               currentMinutesOfDay={peruMinutes}
+              userLocation={userLocation}
+              locationStatus={locationStatus}
               claimedPromoIds={claimedPromoIds}
               isLoading={isLoadingPromos}
               streamError={streamError}
               searchQuery={searchQuery}
               selectedCategory={selectedCategory}
               onlyOpenNow={onlyOpenNow}
+              onRequestLocation={requestExploreLocation}
               onLoginClick={() => {
                 setPendingClaimPromo(null);
                 setAuthModalOpen(true);
