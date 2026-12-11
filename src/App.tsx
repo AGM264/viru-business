@@ -8,10 +8,12 @@ import { MyCouponsView } from "./components/MyCouponsView";
 import { OnDemandAuthDialog } from "./components/OnDemandAuthDialog";
 import { auth } from "./firebase";
 import {
+  FREEMIUM_LIMIT_FRIENDLY_MESSAGE,
   FreemiumLimitError,
   authorizeMerchantEmail,
   claimCoupon,
   deletePromo,
+  isPermissionDeniedError,
   loadSampleViruPromos,
   publishPromo,
   redeemCouponByCode,
@@ -390,7 +392,7 @@ export function App() {
         return false;
       }
       if (!isMerchantEntitledNow(merchantAuthRecord) && merchantMetrics.totalPromosCount >= 1) {
-        setUpgradeModalOpen(true);
+        showToast(FREEMIUM_LIMIT_FRIENDLY_MESSAGE);
         return false;
       }
     }
@@ -405,9 +407,9 @@ export function App() {
       );
       return true;
     } catch (err) {
-      if (err instanceof FreemiumLimitError) {
-        setUpgradeModalOpen(true);
-        return false;
+      if (err instanceof FreemiumLimitError || isPermissionDeniedError(err)) {
+        showToast(FREEMIUM_LIMIT_FRIENDLY_MESSAGE);
+        throw new FreemiumLimitError(FREEMIUM_LIMIT_FRIENDLY_MESSAGE);
       }
       throw err;
     }
@@ -415,8 +417,16 @@ export function App() {
 
   async function handleUpdatePromo(promoId: string, input: PublishPromoInput) {
     if (!user) throw new Error("Inicia sesión con Google para editar.");
-    await updatePromo(promoId, input);
-    showToast("¡Anuncio actualizado correctamente!");
+    try {
+      await updatePromo(promoId, input);
+      showToast("¡Anuncio actualizado correctamente!");
+    } catch (err) {
+      if (err instanceof FreemiumLimitError || isPermissionDeniedError(err)) {
+        showToast(FREEMIUM_LIMIT_FRIENDLY_MESSAGE);
+        throw new FreemiumLimitError(FREEMIUM_LIMIT_FRIENDLY_MESSAGE);
+      }
+      throw err;
+    }
   }
 
   async function handleUpdateManualStatus(
@@ -461,8 +471,8 @@ export function App() {
           : `${promo.businessName} pausado (oculto de Explorar).`
       );
     } catch (err) {
-      if (err instanceof FreemiumLimitError) {
-        setUpgradeModalOpen(true);
+      if (err instanceof FreemiumLimitError || isPermissionDeniedError(err)) {
+        showToast(FREEMIUM_LIMIT_FRIENDLY_MESSAGE);
         return;
       }
       showToast("No tienes permiso para pausar o activar este anuncio.");

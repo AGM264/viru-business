@@ -149,13 +149,50 @@ function mapDocToPromo(
   };
 }
 
+export const FREEMIUM_LIMIT_FRIENDLY_MESSAGE =
+  "Ya usaste tu 1 anuncio gratis. Desliza hacia abajo para elegir un Plan VIP y publicar más ofertas.";
+
 export class FreemiumLimitError extends Error {
-  constructor(
-    message = "Alcanzaste el límite de 1 anuncio en el plan gratuito."
-  ) {
+  constructor(message = FREEMIUM_LIMIT_FRIENDLY_MESSAGE) {
     super(message);
     this.name = "FreemiumLimitError";
   }
+}
+
+export function isPermissionDeniedError(err: unknown): boolean {
+  if (err instanceof FreemiumLimitError) return true;
+  if (typeof err === "object" && err !== null) {
+    const code = (err as { code?: unknown }).code;
+    if (typeof code === "string" && code.toLowerCase().includes("permission-denied")) {
+      return true;
+    }
+    const msg = (err as { message?: unknown }).message;
+    if (typeof msg === "string") {
+      const lower = msg.toLowerCase();
+      if (
+        lower.includes("missing or insufficient permissions") ||
+        lower.includes("permission-denied") ||
+        lower.includes("permission_denied") ||
+        lower.includes("insufficient permissions")
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function formatFirestorePublishError(
+  err: unknown,
+  fallback = "No se pudo guardar en Firestore."
+): string {
+  if (isPermissionDeniedError(err)) {
+    return FREEMIUM_LIMIT_FRIENDLY_MESSAGE;
+  }
+  if (err instanceof Error && err.message.trim()) {
+    return err.message;
+  }
+  return fallback;
 }
 
 function mapDocToCoupon(id: string, data: Record<string, unknown>): Coupon {

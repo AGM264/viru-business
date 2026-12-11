@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import type { User } from "firebase/auth";
 import {
   AlertCircle,
@@ -53,6 +61,11 @@ import {
   type PromoCategory,
   type PublishPromoInput,
 } from "../types/promo";
+import {
+  FREEMIUM_LIMIT_FRIENDLY_MESSAGE,
+  formatFirestorePublishError,
+  isPermissionDeniedError,
+} from "../services/promoService";
 import { compressImageFileToDataUrl } from "../utils/imageCompression";
 import { CategoryBadge, CategoryIcon } from "./CategoryBadge";
 import { GoogleSignInButton } from "./GoogleSignInButton";
@@ -193,6 +206,7 @@ export function MerchantView({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const formContainerRef = useRef<HTMLFormElement | null>(null);
+  const pricingSectionRef = useRef<HTMLElement | null>(null);
 
   if (!user) {
     return (
@@ -323,6 +337,13 @@ export function MerchantView({
     }
   }
 
+  function scrollToPricingSection() {
+    pricingSectionRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+  }
+
   async function handlePublishSubmit(e: FormEvent) {
     e.preventDefault();
     if (!editingPromoId && !isSuperAdmin) {
@@ -331,8 +352,8 @@ export function MerchantView({
         return;
       }
       if (!isVip && ownedPromosCount >= 1) {
-        setFormError(null);
-        onOpenUpgradeModal();
+        setFormError(FREEMIUM_LIMIT_FRIENDLY_MESSAGE);
+        scrollToPricingSection();
         return;
       }
     }
@@ -372,12 +393,16 @@ export function MerchantView({
         const published = await onPublishPromo(payload);
         if (published) {
           resetForm();
+        } else {
+          setFormError(FREEMIUM_LIMIT_FRIENDLY_MESSAGE);
+          scrollToPricingSection();
         }
       }
     } catch (err) {
-      setFormError(
-        err instanceof Error ? err.message : "No se pudo guardar en Firestore."
-      );
+      setFormError(formatFirestorePublishError(err));
+      if (isPermissionDeniedError(err)) {
+        scrollToPricingSection();
+      }
     } finally {
       setIsPublishing(false);
     }
@@ -924,7 +949,18 @@ export function MerchantView({
 
       {/* Publish / Edit Form OR Freemium 1-Promo Limit Warning Card */}
       {isPublishBlockedByFreemiumLimit ? (
-        <section className="rounded-[22px] bg-gradient-to-br from-[#FF5A36]/15 via-[#1E293B] to-[#0F172A] border border-[#FF5A36]/60 p-6 text-center space-y-4 shadow-lg">
+        <section
+          role="button"
+          tabIndex={0}
+          onClick={scrollToPricingSection}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              scrollToPricingSection();
+            }
+          }}
+          className="rounded-[22px] bg-gradient-to-br from-[#FF5A36]/15 via-[#1E293B] to-[#0F172A] border border-[#FF5A36]/60 hover:border-[#FF5A36] p-6 text-center space-y-4 shadow-lg cursor-pointer transition"
+        >
           <div className="w-12 h-12 rounded-2xl bg-[#4C190D] text-[#FF5A36] flex items-center justify-center mx-auto">
             <AlertCircle className="w-6 h-6" />
           </div>
@@ -933,12 +969,15 @@ export function MerchantView({
               Límite del Plan Gratuito alcanzado
             </h2>
             <p className="text-sm text-[#CBD5E1] leading-relaxed">
-              Has alcanzado el límite de 1 anuncio gratuito. Activa el Plan Comercio VIP para publicar ofertas ilimitadas
+              {FREEMIUM_LIMIT_FRIENDLY_MESSAGE}
             </p>
           </div>
           <button
             type="button"
-            onClick={onOpenUpgradeModal}
+            onClick={(e) => {
+              e.stopPropagation();
+              scrollToPricingSection();
+            }}
             className="w-full h-12 rounded-[14px] bg-[#FF5A36] hover:bg-[#EA580C] text-white font-extrabold text-sm inline-flex items-center justify-center gap-2 shadow-lg transition"
           >
             <span>Ver Planes VIP</span>
@@ -1283,9 +1322,26 @@ export function MerchantView({
         </div>
 
         {formError && (
-          <div className="rounded-xl bg-[#7F1D1D]/70 border border-[#F87171]/40 px-3 py-2.5 text-xs text-[#FEE2E2]">
-            {formError}
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (formError === FREEMIUM_LIMIT_FRIENDLY_MESSAGE) {
+                scrollToPricingSection();
+              }
+            }}
+            className={`w-full text-left rounded-xl bg-[#7F1D1D]/70 border border-[#F87171]/40 px-3 py-2.5 text-xs text-[#FEE2E2] ${
+              formError === FREEMIUM_LIMIT_FRIENDLY_MESSAGE
+                ? "cursor-pointer hover:border-[#FF5A36]"
+                : "cursor-default"
+            }`}
+          >
+            <p>{formError}</p>
+            {formError === FREEMIUM_LIMIT_FRIENDLY_MESSAGE && (
+              <p className="mt-1 font-bold text-[#FDBA74]">
+                Toca aquí para ver Planes y Precios Virú Business ↓
+              </p>
+            )}
+          </button>
         )}
 
         <div className="flex gap-2.5">
@@ -1449,7 +1505,7 @@ export function MerchantView({
                       <span>Ver Reporte</span>
                     </button>
 
-                    {isSuperAdmin ? (
+                    {isSuperAdmin && (
                       <button
                         type="button"
                         disabled={isUpdatingThis}
@@ -1476,17 +1532,6 @@ export function MerchantView({
                           {promo.isFeatured ? "Quitar destacado" : "Destacar"}
                         </span>
                       </button>
-                    ) : (
-                      !promo.isFeatured && (
-                        <button
-                          type="button"
-                          onClick={onOpenUpgradeModal}
-                          className="h-9 px-3 rounded-xl bg-[#0F172A] border border-[#F59E0B]/50 text-[#FBBF24] hover:bg-[#283548] text-xs font-bold inline-flex items-center justify-center gap-1 transition"
-                        >
-                          <Star className="w-3.5 h-3.5" />
-                          <span>Destacar</span>
-                        </button>
-                      )
                     )}
 
                     <button
@@ -1589,6 +1634,7 @@ export function MerchantView({
 
       {/* Vitrina de Planes y Precios (Monetización) */}
       <PricingPlansShowcase
+        sectionRef={pricingSectionRef}
         isFreemium={isFreemium}
         isVip={isVip}
         onSelectPaidPlan={(planName, priceLabel) => {
@@ -1977,18 +2023,20 @@ export function MerchantView({
 }
 
 function PricingPlansShowcase({
+  sectionRef,
   isFreemium,
   isVip,
   compact = false,
   onSelectPaidPlan,
 }: {
+  sectionRef?: RefObject<HTMLElement | null>;
   isFreemium: boolean;
   isVip: boolean;
   compact?: boolean;
   onSelectPaidPlan: (planName: string, priceLabel: string) => void;
 }) {
   return (
-    <section className="space-y-3 pt-1">
+    <section ref={sectionRef} className="space-y-3 pt-1">
       {!compact && (
         <div>
           <h2 className="text-base font-extrabold text-[#F8FAFC]">
